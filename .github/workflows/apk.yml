@@ -1,4 +1,4 @@
-name: Build CART3R HARDWARE SCANNER APK
+name: Publicar CART3R WATCH (prévia)
 
 on:
   push:
@@ -7,55 +7,54 @@ on:
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
 
 jobs:
-  build:
+  deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # Aceita o projeto na raiz, dentro de uma pasta ou enviado como .zip
-      - name: Localizar projeto
-        id: projeto
+      # Aceita os arquivos na raiz, dentro de uma pasta ou enviados como .zip
+      - name: Preparar site
         shell: bash
         run: |
           achar() {
-            find . -name settings.gradle.kts -not -path './.git/*' \
-              -exec grep -l 'CART3R-HARDWARE-SCANNER' {} + 2>/dev/null | head -n 1 || true
+            find . -name index.html -not -path './.git/*' \
+              -exec grep -l 'CART3R WATCH' {} + 2>/dev/null | head -n 1 || true
           }
           arquivo="$(achar)"
           if [ -z "$arquivo" ]; then
-            find . -iname '*.zip' -not -path './.git/*' -exec unzip -oq {} -d _projeto \;
+            find . -iname '*CART3R*WATCH*.zip' -not -path './.git/*' -exec unzip -oq {} -d _projeto \;
             arquivo="$(achar)"
           fi
           if [ -z "$arquivo" ]; then
-            echo "::error::Projeto CART3R-HARDWARE-SCANNER não encontrado no repositório."
+            echo "::error::index.html do CART3R WATCH não encontrado no repositório."
             exit 1
           fi
-          echo "dir=$(dirname "$arquivo")" >> "$GITHUB_OUTPUT"
+          origem="$(dirname "$arquivo")"
+          mkdir _site
+          cp "$origem/index.html" "$origem/app.js" "$origem/style.css" _site/
+          node --check _site/app.js
 
-      - name: Java 17
-        uses: actions/setup-java@v6
+      - name: Configurar Pages
+        uses: actions/configure-pages@v6
+
+      - name: Enviar site
+        uses: actions/upload-pages-artifact@v5
         with:
-          distribution: temurin
-          java-version: '17'
+          path: _site
 
-      - name: Gradle 8.9
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: '8.9'
-          cache-provider: basic
-
-      - name: Compilar APK debug
-        working-directory: ${{ steps.projeto.outputs.dir }}
-        run: gradle :app:assembleDebug --no-daemon --stacktrace -Pkotlin.jvm.target.validation.mode=warning
-
-      - name: Enviar APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: CART3R-HARDWARE-SCANNER-APK
-          path: ${{ steps.projeto.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
+      - name: Publicar
+        id: deploy
+        uses: actions/deploy-pages@v5
