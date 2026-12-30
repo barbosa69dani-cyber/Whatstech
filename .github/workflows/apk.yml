@@ -1,30 +1,80 @@
-name: CART3R WATCH (APK)
+
+name: CART3R WATCH - Gerar APK
+
 on:
   push:
-    branches: [main, master]
+    branches:
+      - main
+      - master
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   apk:
+    name: Compilar aplicativo Android
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with: { distribution: temurin, java-version: 17 }
-      - uses: gradle/actions/setup-gradle@v5
-        with: { gradle-version: '8.9' }
-      - name: Gerar o APK
-        run: |
-          # aceita o projeto na raiz, numa pasta ou ainda dentro do .zip
-          if [ -z "$(find . -name settings.gradle.kts)" ]; then
-            for z in *.zip; do unzip -oq "$z"; done
-          fi
-          DIR=$(dirname "$(find . -name settings.gradle.kts | head -n1)")
-          gradle -p "$DIR" assembleDebug --no-daemon -Pkotlin.jvm.target.validation.mode=warning
-      - uses: actions/upload-artifact@v6
+      - name: Baixar código
+        uses: actions/checkout@v4
+
+      - name: Configurar Java 17
+        uses: actions/setup-java@v4
         with:
-          name: CARTER-WATCH-apk
-          path: '**/app/build/outputs/apk/debug/app-debug.apk'
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Localizar projeto Android
+        id: project
+        shell: bash
+        run: |
+          PROJECT_FILE=$(find . -name settings.gradle.kts -type f | head -n 1)
+
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "::error::settings.gradle.kts não encontrado."
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Projeto encontrado em: $PROJECT_DIR"
+
+      - name: Compilar APK
+        run: |
+          gradle -p "${{ steps.project.outputs.dir }}" \
+            assembleDebug \
+            --no-daemon \
+            --stacktrace \
+            -Pkotlin.jvm.target.validation.mode=warning
+
+      - name: Verificar APK
+        shell: bash
+        run: |
+          APK=$(find "${{ steps.project.outputs.dir }}" \
+            -path '*/build/outputs/apk/debug/*.apk' \
+            -type f | head -n 1)
+
+          if [ -z "$APK" ]; then
+            echo "::error::APK não foi gerado."
+            exit 1
+          fi
+
+          echo "APK gerado: $APK"
+          ls -lh "$APK"
+
+      - name: Enviar APK para download
+        uses: actions/upload-artifact@v4
+        with:
+          name: CART3R-WATCH-APK-debug
+          path: |
+            **/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 7
