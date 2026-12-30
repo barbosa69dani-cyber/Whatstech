@@ -1,32 +1,61 @@
-name: CART3R WATCH 3.0 (APK)
+name: Build CART3R HARDWARE SCANNER APK
+
 on:
   push:
     branches: [main, master]
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
-  apk:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with: { distribution: temurin, java-version: 17 }
-      - uses: gradle/actions/setup-gradle@v5
-        with: { gradle-version: '8.9' }
-      - name: Gerar o APK
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Aceita o projeto na raiz, dentro de uma pasta ou enviado como .zip
+      - name: Localizar projeto
+        id: projeto
+        shell: bash
         run: |
-          # compila só o zip do CART3R; pastas e zips antigos são ignorados
-          ZIP=$(ls CART3R*.zip 2>/dev/null | sort -V | tail -n1)
-          if [ -z "$ZIP" ]; then echo "Envie o zip do CART3R para a raiz do repositório."; exit 1; fi
-          echo "Compilando: $ZIP"
-          unzip -q "$ZIP" -d "$RUNNER_TEMP/app"
-          DIR=$(dirname "$(find "$RUNNER_TEMP/app" -name settings.gradle.kts | head -n1)")
-          gradle -p "$DIR" :app:assembleDebug --no-daemon -Pkotlin.jvm.target.validation.mode=warning
-          cp "$DIR/app/build/outputs/apk/debug/app-debug.apk" CART3R-WATCH-3.apk
-      - uses: actions/upload-artifact@v6
+          achar() {
+            find . -name settings.gradle.kts -not -path './.git/*' \
+              -exec grep -l 'CART3R-HARDWARE-SCANNER' {} + 2>/dev/null | head -n 1 || true
+          }
+          arquivo="$(achar)"
+          if [ -z "$arquivo" ]; then
+            find . -iname '*.zip' -not -path './.git/*' -exec unzip -oq {} -d _projeto \;
+            arquivo="$(achar)"
+          fi
+          if [ -z "$arquivo" ]; then
+            echo "::error::Projeto CART3R-HARDWARE-SCANNER não encontrado no repositório."
+            exit 1
+          fi
+          echo "dir=$(dirname "$arquivo")" >> "$GITHUB_OUTPUT"
+
+      - name: Java 17
+        uses: actions/setup-java@v6
         with:
-          name: CART3R-WATCH-3-apk
-          path: CART3R-WATCH-3.apk
+          distribution: temurin
+          java-version: '17'
+
+      - name: Gradle 8.9
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.9'
+          cache-provider: basic
+
+      - name: Compilar APK debug
+        working-directory: ${{ steps.projeto.outputs.dir }}
+        run: gradle :app:assembleDebug --no-daemon --stacktrace -Pkotlin.jvm.target.validation.mode=warning
+
+      - name: Enviar APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: CART3R-HARDWARE-SCANNER-APK
+          path: ${{ steps.projeto.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 14
