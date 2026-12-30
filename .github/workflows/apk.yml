@@ -1,38 +1,30 @@
-
-name: Build CART3R WATCH SYSTEM APK
-
+name: CART3R WATCH (APK)
 on:
-  workflow_dispatch:
   push:
-    branches:
-      - main
-
+    branches: [main, master]
+  workflow_dispatch:
 permissions:
   contents: read
-
 jobs:
-  build:
-    name: Compile Android APK
+  apk:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 20
     steps:
-      - name: Baixar código
-        uses: actions/checkout@v4
-
-      - name: Configurar Java 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v5
+        with: { gradle-version: '8.9' }
+      - name: Gerar o APK
+        run: |
+          # aceita o projeto na raiz, numa pasta ou ainda dentro do .zip
+          if [ -z "$(find . -name settings.gradle.kts)" ]; then
+            for z in *.zip; do unzip -oq "$z"; done
+          fi
+          DIR=$(dirname "$(find . -name settings.gradle.kts | head -n1)")
+          gradle -p "$DIR" assembleDebug --no-daemon -Pkotlin.jvm.target.validation.mode=warning
+      - uses: actions/upload-artifact@v6
         with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Configurar Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Compilar APK
-        run: gradle assembleDebug
-
-      - name: Salvar APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: CART3R-WATCH-SYSTEM-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: CARTER-WATCH-apk
+          path: '**/app/build/outputs/apk/debug/app-debug.apk'
+          if-no-files-found: error
