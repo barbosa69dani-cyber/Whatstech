@@ -1,4 +1,4 @@
-name: Publicar CART3R WATCH (prévia)
+name: Build CART3R WATCH APK
 
 on:
   push:
@@ -7,26 +7,16 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: true
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # Aceita os arquivos na raiz, dentro de uma pasta ou enviados como .zip
-      - name: Preparar site
+      - name: Montar projeto Android
         shell: bash
         run: |
           achar() {
@@ -43,18 +33,88 @@ jobs:
             exit 1
           fi
           origem="$(dirname "$arquivo")"
-          mkdir _site
-          cp "$origem/index.html" "$origem/app.js" "$origem/style.css" _site/
-          node --check _site/app.js
 
-      - name: Configurar Pages
-        uses: actions/configure-pages@v6
+          main=_apk/app/src/main
+          mkdir -p "$main/assets" "$main/java/com/carter/watchpreview"
+          cp "$origem/index.html" "$origem/app.js" "$origem/style.css" "$main/assets/"
 
-      - name: Enviar site
-        uses: actions/upload-pages-artifact@v5
+          cat > _apk/settings.gradle.kts << 'FIM'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "cart3r-watch"
+          include(":app")
+          FIM
+
+          cat > _apk/app/build.gradle.kts << 'FIM'
+          plugins { id("com.android.application") version "8.7.3" }
+          android {
+              namespace = "com.carter.watchpreview"
+              compileSdk = 35
+              defaultConfig {
+                  applicationId = "com.carter.watchpreview"
+                  minSdk = 26
+                  targetSdk = 34
+                  versionCode = 4
+                  versionName = "4.0"
+              }
+          }
+          FIM
+
+          cat > "$main/AndroidManifest.xml" << 'FIM'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application android:allowBackup="false" android:label="CART3R WATCH"
+                  android:theme="@android:style/Theme.Material.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true"
+                      android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          FIM
+
+          cat > "$main/java/com/carter/watchpreview/MainActivity.java" << 'FIM'
+          package com.carter.watchpreview;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebView;
+
+          public class MainActivity extends Activity {
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  WebView web = new WebView(this);
+                  web.getSettings().setJavaScriptEnabled(true);
+                  web.setBackgroundColor(0xFF080A10);
+                  web.loadUrl("file:///android_asset/index.html");
+                  setContentView(web);
+              }
+          }
+          FIM
+
+      - name: Java 17
+        uses: actions/setup-java@v6
         with:
-          path: _site
+          distribution: temurin
+          java-version: '17'
 
-      - name: Publicar
-        id: deploy
-        uses: actions/deploy-pages@v5
+      - name: Gradle 8.9
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.9'
+          cache-provider: basic
+
+      - name: Compilar APK
+        working-directory: _apk
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Enviar APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: CART3R-WATCH-APK
+          path: _apk/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
